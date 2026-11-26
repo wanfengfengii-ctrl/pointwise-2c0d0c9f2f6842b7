@@ -1,0 +1,7 @@
+{
+  "takes": [
+    {"take_id":"actor-mei","revision_id":"mei-1","script_id":"door-line","source_ref":"stereo-mei-original","sample_rate":1000,"channels":2,"segment":{"start":1,"end":4},"frames":[[2,20],[3,30],[4,40],[5,50],[6,60]]},
+    {"take_id":"actor-wei","revision_id":"wei-1","script_id":"door-line","source_ref":"stereo-wei-original","sample_rate":1000,"channels":2,"segment":{"start":0,"end":4},"frames":[[8,80],[9,90],[10,100],[11,110],[12,120]]}
+  ],
+  "round": {"round_id":"door-class","revision_ids":["mei-1","wei-1"],"tolerance_ms":1.0,"desk_ids":["desk-z","desk-a"]}
+}

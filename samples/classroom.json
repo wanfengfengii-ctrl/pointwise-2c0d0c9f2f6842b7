@@ -1,0 +1,7 @@
+{
+  "takes": [
+    {"take_id":"actor-lin","revision_id":"lin-1","script_id":"river-line","source_ref":"studio-lin-original","sample_rate":16000,"channels":1,"segment":{"start":40,"end":360},"frame_count":400,"first_sample":-200},
+    {"take_id":"actor-qiu","revision_id":"qiu-1","script_id":"river-line","source_ref":"studio-qiu-original","sample_rate":8000,"channels":1,"segment":{"start":20,"end":220},"frame_count":240,"first_sample":400}
+  ],
+  "round": {"round_id":"river-class","revision_ids":["lin-1","qiu-1"],"tolerance_ms":5,"desk_ids":["desk-z","desk-a"]}
+}
