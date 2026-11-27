@@ -1,10 +1,12 @@
+from secrets import token_hex
 from uuid import uuid4
 
 from catalog.compare import IncompatibleTakes, compare_takes
 from catalog.materials import extract_frames
 from catalog.takes import TakeCatalog
-from input_fields import fields, identifier, two_identifiers
+from input_fields import InputError, fields, identifier, two_identifiers
 from rounds.aliases import assign_aliases
+from rounds.comparisons import Comparison, ComparisonStore
 from rounds.groups import DeskAssignment, IssuedRound, RoundStore
 from rounds.packages import AnonymousItem, PackageRegistry, make_bundle
 from rounds.source_map import FrozenSource, SourceMap
@@ -14,8 +16,22 @@ class RoundConflict(Exception):
     pass
 
 
+def _mode_from_payload(payload):
+    if 'mode' not in payload:
+        return None
+    mode = payload['mode']
+    if not isinstance(mode, str) or mode != 'comparison':
+        raise InputError('mode must be "comparison" when provided')
+    return mode
+
+
 def issue_round(connection, payload):
-    fields(payload, 'round_id', 'revision_ids', 'tolerance_ms', 'desk_ids')
+    base_fields = ('round_id', 'revision_ids', 'tolerance_ms', 'desk_ids')
+    if 'mode' in payload:
+        fields(payload, *base_fields, 'mode')
+    else:
+        fields(payload, *base_fields)
+    mode = _mode_from_payload(payload)
     round_id = identifier(payload['round_id'])
     revision_ids = two_identifiers(payload['revision_ids'])
     desk_ids = two_identifiers(payload['desk_ids'])
@@ -23,6 +39,7 @@ def issue_round(connection, payload):
     rounds = RoundStore(connection)
     packages = PackageRegistry(connection)
     sources = SourceMap(connection)
+    comparisons = ComparisonStore(connection)
 
     with connection:
         connection.execute('BEGIN IMMEDIATE')
@@ -35,6 +52,12 @@ def issue_round(connection, payload):
 
         assignments = tuple(DeskAssignment(desk, seat) for seat, desk in enumerate(desk_ids, 1))
         rounds.insert(IssuedRound(round_id, assignments))
+        comparison_id = None
+        comparison = None
+        if mode == 'comparison':
+            comparison_id = 'cmp-' + uuid4().hex
+            comparison = Comparison(round_id, comparison_id, token_hex(32))
+            comparisons.insert(comparison)
         items, provenance = [], []
         for item_id, revision in assign_aliases(revisions):
             items.append(AnonymousItem(
@@ -49,7 +72,17 @@ def issue_round(connection, payload):
         sources.insert_round_sources(provenance)
         bundles = []
         for desk in assignments:
-            bundle = make_bundle('pkg-' + uuid4().hex, round_id, desk.desk_id, items)
+            details = None
+            if comparison is not None:
+                details = {
+                    'comparison_id': comparison.comparison_id,
+                    'seat': desk.seat,
+                    'secret': comparison.secret,
+                }
+            bundle = make_bundle('pkg-' + uuid4().hex, round_id, desk.desk_id, items, details)
             packages.insert(bundle)
             bundles.append(bundle.to_payload())
-    return {'round_id': round_id, 'bundles': bundles}
+    result = {'round_id': round_id, 'bundles': bundles}
+    if comparison_id is not None:
+        result['comparison_id'] = comparison_id
+    return result

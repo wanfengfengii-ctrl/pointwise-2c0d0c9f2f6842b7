@@ -1,12 +1,45 @@
 from archive.history import BookHistory, BookSnapshot
 from archive.ordering import order_book_rows
-from archive.readiness import BookIncomplete, resolve_expected_reviews
+from archive.readiness import (
+    BookIncomplete,
+    resolve_round_reviews,
+)
 from input_fields import InputError, fields, identifier
+from rounds.comparisons import ComparisonStore
+from rounds.groups import RoundStore
 from rounds.source_map import SourceMap
 
 
 class BookIdentityConflict(Exception):
     pass
+
+
+def _comparison_row(connection, round_id, expected):
+    sources = SourceMap(connection)
+    hearings = []
+    for hearing in expected.hearings:
+        source = sources.get_source(round_id, hearing.item_id)
+        if source is None:
+            raise BookIncomplete(f'item {hearing.item_id} has no issued source')
+        seat = RoundStore(connection).seat_for(round_id, hearing.desk_id)
+        hearings.append({
+            'seat': seat,
+            'receipt': hearing.to_record(),
+            'source': source.to_record(),
+        })
+    return {'review': expected.review.to_record(), 'hearings': hearings}
+
+
+def _standard_row(connection, round_id, seat, expected):
+    sources = SourceMap(connection)
+    item_id = expected.review.item_id
+    source = sources.get_source(round_id, item_id)
+    if source is None:
+        raise BookIncomplete(f'item {item_id} has no issued source')
+    return {
+        'seat': seat, 'item_id': item_id, 'review': expected.review.to_record(),
+        'receipt': expected.hearing.to_record(), 'source': source.to_record(),
+    }
 
 
 def compile_book(connection, round_id, payload):
@@ -20,7 +53,6 @@ def compile_book(connection, round_id, payload):
         raise InputError('expected_review_ids must not contain duplicates')
 
     history = BookHistory(connection)
-    sources = SourceMap(connection)
     with connection:
         connection.execute('BEGIN IMMEDIATE')
         existing = history.get_book(book_id)
@@ -29,17 +61,15 @@ def compile_book(connection, round_id, payload):
                 raise BookIdentityConflict('book identifier already has a different round or checklist')
             return existing
 
-        expected = resolve_expected_reviews(connection, round_id, expected_ids)
-        rows = []
-        for seat, entry in order_book_rows(connection, round_id, expected):
-            item_id = entry.review.item_id
-            source = sources.get_source(round_id, item_id)
-            if source is None:
-                raise BookIncomplete(f'item {item_id} has no issued source')
-            rows.append({
-                'seat': seat, 'item_id': item_id, 'review': entry.review.to_record(),
-                'receipt': entry.hearing.to_record(), 'source': source.to_record(),
-            })
-        book = BookSnapshot(book_id, round_id, expected_ids, tuple(rows))
+        expected = resolve_round_reviews(connection, round_id, expected_ids)
+        is_comparison = ComparisonStore(connection).get(round_id) is not None
+        if is_comparison:
+            rows = tuple(_comparison_row(connection, round_id, entry) for entry in expected)
+        else:
+            rows = tuple(
+                _standard_row(connection, round_id, seat, entry)
+                for seat, entry in order_book_rows(connection, round_id, expected)
+            )
+        book = BookSnapshot(book_id, round_id, expected_ids, rows)
         history.save_snapshot(book)
     return book

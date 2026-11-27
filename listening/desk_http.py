@@ -3,7 +3,13 @@ import argparse
 from http_io import HttpError, JsonHandler, LoopbackServer, open_database, run_server
 from input_fields import fields, identifier
 from listening.bundles import BundleIdentityConflict, BundleStore
-from listening.delivery import ListeningItemNotFound, deliver_listening
+from listening.delivery import (
+    ComparisonConflict,
+    ListeningItemNotFound,
+    create_handoff,
+    deliver_listening,
+)
+from listening.handoffs import HandoffConflict, HandoffStore
 from listening.history import get_listen_receipt
 from listening.receipts import ReceiptStore
 from listening.requests import RequestConflict, RequestStore
@@ -15,6 +21,8 @@ class DeskHandler(JsonHandler):
         BundleIdentityConflict: 409,
         ListeningItemNotFound: 404,
         RequestConflict: 409,
+        HandoffConflict: 409,
+        ComparisonConflict: 409,
     }
 
     def do_GET(self):
@@ -40,12 +48,22 @@ class DeskHandler(JsonHandler):
                 bundle = BundleStore(connection, desk_id).load(AnonymousBundle.from_payload(body))
                 return 201, {'round_id': bundle.round_id, 'bundle_id': bundle.bundle_id}
             if len(parts) == 3 and parts[0] == 'rounds' and parts[2] == 'listen':
-                fields(body, 'request_id', 'item_id')
+                if 'handoff' in body:
+                    fields(body, 'request_id', 'item_id', 'handoff')
+                else:
+                    fields(body, 'request_id', 'item_id')
                 result = deliver_listening(
                     connection, desk_id, identifier(parts[1]),
                     identifier(body['request_id']), identifier(body['item_id']),
+                    body.get('handoff'),
                 )
                 return 200, result.to_payload()
+            if len(parts) == 3 and parts[0] == 'rounds' and parts[2] == 'handoff':
+                fields(body, 'handoff_id')
+                result = create_handoff(
+                    connection, desk_id, identifier(parts[1]), identifier(body['handoff_id']),
+                )
+                return 200, result
         raise HttpError(404, 'unknown desk route')
 
 
@@ -55,6 +73,7 @@ def serve_desk(db_path, desk_id, port=0, *, handler_class=DeskHandler):
         BundleStore.initialize(connection, desk_id)
         ReceiptStore.initialize(connection)
         RequestStore.initialize(connection)
+        HandoffStore.initialize(connection)
     return LoopbackServer(port, handler_class, db_path=db_path, desk_id=desk_id)
 
 

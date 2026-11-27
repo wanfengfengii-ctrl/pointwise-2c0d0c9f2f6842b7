@@ -2,6 +2,6 @@
   "version": 1,
   "kind": "cli",
   "setup": [],
-  "verify": ["python3", "-B", "check_project.py"],
-  "demo": ["python3", "-B", "-m", "unittest", "tests.test_issue.TestIssue.test_exact_tolerance", "tests.test_book.TestBook.test_fixed_source"]
+  "verify": ["python3", "-B", "check_handoff.py", "--with-regression"],
+  "demo": ["python3", "-B", "check_handoff.py"]
 }

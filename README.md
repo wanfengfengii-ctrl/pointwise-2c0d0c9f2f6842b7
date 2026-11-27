@@ -19,6 +19,22 @@ python3 -B check_project.py
 python3 -B -m unittest tests.test_issue.TestIssue.test_exact_tolerance tests.test_book.TestBook.test_fixed_source
 ```
 
+双件盲听比较的运行清单使用 `check_handoff.py`：核验入口先跑完整回归再演练换台与原台先听完两个比较例，演示入口只演练比较例并输出两份讲评册。
+
+```sh
+python3 -B check_handoff.py --with-regression
+python3 -B check_handoff.py
+```
+
+## 双件盲听比较
+
+`POST /rounds` 增加可选 `"mode":"comparison"`，省略时仍是普通轮。比较发行在原响应上增加 `comparison_id`，两席匿名包各带一份含 `comparison_id`、席位号和离线验签密钥的 `comparison` 信息，普通轮的包保持原字段。
+
+起办台（第一席）先实听任一件即产生带 `comparison_id` 和 `step`（首件为 `1`）的正式首执；首件交付后可在起办台实听余件（`step` 为 `2`，带 `previous_receipt_id`），或 `POST /rounds/{round_id}/handoff` 取得签名交接件，两项互斥，后办的一项返回 `409`。接办台（第二席）把原交接件放进试听请求的 `handoff` 字段，教务和起办台停机时也能离线核验并只交付余件；无凭件、凭件错配、选错余件或重复兑现均返回 `409`，跨台余件首执另带原 `handoff` 对象。试听和交接沿用本站请求号，同号同参复领原响应、重开同样适用，异参返回 `409`。
+
+教务逐件 `hearing-import` 原首执，可乱序收件。比较点评 `POST /rounds/{round_id}/reviews` 传 `review_id`、按实听顺序排列的两个 `receipt_ids` 和 `content`，两笔须分属同次比较的第一步、第二步且件号相异、第二步接续首件，跨台另核对原交接件，欠证或错配返回 `409`。比较讲评册的每行含 `review` 和按实听顺序排列的两笔 `hearings`（各含 `seat`、原 `receipt` 和固定 `source`），首签即冻结，重开按原册号取回。普通轮的单件点评、签册和旧册查询保持原格式。
+
+
 ## 备课、试听及收课
 
 1. 教务 `POST /takes` 接收 `take_id`、`revision_id`、`script_id`、`source_ref`、`sample_rate`、`channels`、`segment` 和 `frames`。`segment` 传 `start`、`end` 两个帧下标，`frames` 的每个子数组按声道顺序提供整数采样。`201` 返回录音号和修订号。非法帧、参数、区段或改变已有修订返回 `422`。同一录音可追加该台词的新修订，同一原件引用可由多个修订共同使用，原件数据保持固定。
